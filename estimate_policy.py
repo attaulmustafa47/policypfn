@@ -48,11 +48,14 @@ def policy_effect(df, unit, time, outcome, treatment, net=None):
     for c in (unit, time, outcome, treatment):
         if c not in df: raise ValueError(f"There is no column called '{c}'. The columns are: {', '.join(map(str, df.columns))}")
     if df.duplicated([unit, time]).any(): raise ValueError("Some units have more than one row for the same period.")
-    y = df.pivot(index=unit, columns=time, values=outcome).astype(float).replace([np.inf, -np.inf], np.nan)
-    d = df.pivot(index=unit, columns=time, values=treatment).astype(float)
+    def table(c):
+        try: return df.pivot(index=unit, columns=time, values=c).astype(float)
+        except (ValueError, TypeError): raise ValueError(f"The column '{c}' holds text that is not a number. " + ("It may only hold 0 and 1." if c == treatment else "Decimals need a point, not a comma.")) from None
+    y, d = table(outcome).replace([np.inf, -np.inf], np.nan), table(treatment)
     if not d.stack().dropna().isin([0, 1]).all(): raise ValueError("The treatment column may only hold 0 and 1.")
     on = d.fillna(0).values > 0
-    if (on[:, :-1] & (d.values[:, 1:] == 0)).any(): raise ValueError("Some units drop the policy again. PolicyPFN needs policies that stay in place.")
+    if not on.any(): raise ValueError("No unit has the policy: the treatment column is never 1.")
+    if (np.maximum.accumulate(on, axis=1) & (d.values == 0)).any(): raise ValueError("Some units drop the policy again. PolicyPFN needs policies that stay in place.")
     start = np.where(on.any(1), on.argmax(1), NEVER); V, times = y.values, list(y.columns); rows = []
     for g in np.unique(start[start < NEVER]):
         a, b = min(Q.PRE, g), min(Q.POST, len(times) - g); w = slice(g - a, g + b)
@@ -60,7 +63,10 @@ def policy_effect(df, unit, time, outcome, treatment, net=None):
         full = np.isfinite(V[:, w]).all(1); T, C = V[(start == g) & full][:, w], V[(start >= g + b) & full][:, w]
         lost = int((((start == g) | (start >= g + b)) & ~full).sum())
         if lost: notes.append(f"Start {times[g]}: {lost} units left out because of missing values in the window.")
-        if len(T) == 0 or len(C) < 5: notes.append(f"Units that start in {times[g]} are left out: they need at least 5 comparison units."); continue
+        if len(T) == 0: notes.append(f"Units that start in {times[g]} are left out: none of them has complete outcomes in the window."); continue
+        if len(C) < 5: notes.append(f"Units that start in {times[g]} are left out: they need at least 5 comparison units."); continue
+        R = C - C.mean(1, keepdims=True); R = R - R.mean(0)
+        if np.abs(R).max() <= 1e-12 * np.abs(C).max(): notes.append(f"Units that start in {times[g]} are left out: the comparison units all change by the same amount, so the uncertainty cannot be measured."); continue
         if len(T) + len(C) < 10: notes.append(f"Start {times[g]}: fewer than 10 units in all, which is less than the model was trained on.")
         if len(T) + len(C) > 250: notes.append(f"Start {times[g]}: more than 250 units, where the interval tends to be somewhat too narrow.")
         rows.append(dict(start=times[g], treated_units=len(T), comparison_units=len(C), periods_before=a, periods_after=b, **one_group(net, T, C, a)))
@@ -80,9 +86,11 @@ def main():
     p.add_argument("--log", action="store_true", help="use the logarithm of the outcome")
     p.add_argument("--model", default=None); p.add_argument("--out", default=None, help="save the results in this Excel file")
     a = p.parse_args()
+    if not os.path.exists(a.file): sys.exit(f"There is no file called '{a.file}'.")
     df = pd.read_excel(a.file) if a.file.lower().endswith((".xlsx", ".xls")) else pd.read_csv(a.file, sep=None, engine="python", encoding="utf-8-sig")
     try:
         if a.log and a.outcome in df:
+            if not pd.api.types.is_numeric_dtype(df[a.outcome]): sys.exit(f"The column '{a.outcome}' holds text that is not a number. Decimals need a point, not a comma.")
             if (df[a.outcome] <= 0).any(): sys.exit("The outcome has values of zero or less, so its logarithm cannot be used.")
             df[a.outcome] = np.log(df[a.outcome])
         r = policy_effect(df, a.unit, a.time, a.outcome, a.treatment, load_model(a.model))

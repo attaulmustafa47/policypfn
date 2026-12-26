@@ -6,9 +6,9 @@ PolicyPFN was trained on about 43 million simulated panels. It predicts what wou
 
 ## Accuracy
 
-Pretend policies with a true effect of zero were assigned to real public panels. On 12 panels held back until the model was final:
+Placebo policies with a true effect of zero were assigned to real public panels. On 12 panels held back until the model was final:
 
-| Method | PolicyPFN error against it | Panels PolicyPFN wins |
+| Method | PolicyPFN error against it | Panels with lower PolicyPFN error |
 |---|---|---|
 | Event study (last year before the policy) | 10.9% lower | 7 of 12 |
 | Synthetic difference in differences | 13.7% lower | 12 of 12 |

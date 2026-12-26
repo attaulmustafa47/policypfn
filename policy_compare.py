@@ -1,6 +1,6 @@
 """
 PolicyPFN against MatrixFormer (Saha, Feitelberg, Choi, Dwivedi and Agarwal 2026) and matrix completion (Athey et al. 2021),
-on exactly the same pretend policies as policypfn.py. No training.
+on exactly the same placebo policies as policypfn.py. No training.
 
 Keep this file next to policypfn.py and policypfn_model.pt, then:
   pip install https://github.com/jacobf18/MatrixFormer/archive/f19471082ce791cbbcea7c53f35d58c3178a327c.zip
@@ -90,19 +90,19 @@ def main():
     print("New panels"); N = run(net, model, new, n, placebo, dev)
     print("First 11 panels"); F = run(net, model, first, n, placebo, dev)
     A = pd.concat([N, F]); rn, rf, ra = table(N), table(F), table(A)
-    rivals = [m for m in rn.columns if m != ME]; gm = lambda R: np.exp(np.log(R).mean())
-    out = pd.DataFrame([(o, gm(rn)[o], *versus(rn, o), *versus(ra, o)) for o in rivals], columns=["method", "its error vs synthetic diff-in-diff, new panels",
-        "new: our error vs it", "new: 90% low", "new: 90% high", "new: panels we win", "new: panels", "all: our error vs it", "all: 90% low", "all: 90% high", "all: panels we win", "all: panels"]).set_index("method")
+    others = [m for m in rn.columns if m != ME]; gm = lambda R: np.exp(np.log(R).mean())
+    out = pd.DataFrame([(o, gm(rn)[o], *versus(rn, o), *versus(ra, o)) for o in others], columns=["method", "its error vs synthetic diff-in-diff, new panels",
+        "new: PolicyPFN error vs it", "new: 90% low", "new: 90% high", "new: panels with lower PolicyPFN error", "new: panels", "all: PolicyPFN error vs it", "all: 90% low", "all: 90% high", "all: panels with lower PolicyPFN error", "all: panels"]).set_index("method")
     out = out.sort_values(out.columns[0])
-    mf = min((m for m in rivals if m.startswith("MatrixFormer")), key=lambda m: gm(rn)[m]); g, lo, hi, w, k = versus(rn, mf)
-    v = "WE BEAT IT" if hi < 0 else "WE ARE AHEAD, NOT RELIABLY" if g < 0 else "IT TIES OR BEATS US"
-    lines = [("CHECK ONLY, numbers mean nothing. " if args.check else "") + f"MatrixFormer on the new panels: {v}.",
-             f"Our error is {g:+.1%} relative to its better version ({mf}), 90% range {lo:+.1%} to {hi:+.1%}, lower on {w} of {k} panels."]
+    mf = min((m for m in others if m.startswith("MatrixFormer")), key=lambda m: gm(rn)[m]); g, lo, hi, w, k = versus(rn, mf)
+    v = "PolicyPFN has the lower error, and the 90% range excludes zero" if hi < 0 else "PolicyPFN has the lower error, but the 90% range includes zero" if g < 0 else "PolicyPFN does not have the lower error"
+    lines = [("Check run only, the numbers are not meaningful. " if args.check else "") + f"MatrixFormer on the new panels: {v}.",
+             f"The PolicyPFN error is {g:+.1%} relative to the better MatrixFormer version ({mf}), 90% range {lo:+.1%} to {hi:+.1%}, lower on {w} of {k} panels."]
     sub = lambda c: A.groupby([c, "panel", "method"], sort=False).se.mean().pow(.5).unstack("method").pipe(lambda r: np.log(r.div(r[SD], axis=0))).groupby(level=0).mean().pipe(np.exp).T
     with pd.ExcelWriter(args.out, engine="openpyxl") as x:
-        pd.DataFrame(lines).to_excel(x, sheet_name="Verdict", header=False, index=False); out.to_excel(x, sheet_name="Verdict", startrow=4)
+        pd.DataFrame(lines).to_excel(x, sheet_name="Summary", header=False, index=False); out.to_excel(x, sheet_name="Summary", startrow=4)
         rn.to_excel(x, sheet_name="New panels"); rf.to_excel(x, sheet_name="First 11 panels")
-        pd.concat({"who gets the policy": sub("how"), "years before the policy": sub("history")}, axis=1).to_excel(x, sheet_name="When it wins")
+        pd.concat({"who gets the policy": sub("how"), "years before the policy": sub("history")}, axis=1).to_excel(x, sheet_name="By setting")
         for ws in x.book:
             ws.column_dimensions["A"].width = 34
             for row in ws.iter_rows():

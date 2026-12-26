@@ -2,14 +2,14 @@
 PolicyPFN: a pretrained model that estimates the effect of a policy from a panel.
 
 You give it outcomes for units over years, who was treated, and when. It never sees treated
-units' outcomes after the policy when predicting, so it cannot look good by guessing small effects:
-it predicts what would have happened without the policy, and effect = actual - predicted.
+units' outcomes after the policy when predicting, so its accuracy
+does not depend on the size of the effect: it predicts what would have happened without the policy, and effect = actual - predicted.
 
 What this script does
   1. Trains the model on simulated panels with simulated policies.
-  2. Tests it on real panels with pretend policies, where the true effect is zero:
-       - 11 panels already used for a first small trial
-       - 12 NEW panels held back until now; the verdict uses only these
+  2. Tests it on real panels with placebo policies, where the true effect is zero:
+       - 11 development panels ("First 11 panels" in the results)
+       - 12 held out panels ("New panels" in the results); the summary uses only these
   3. Compares it with difference-in-differences, an event study, synthetic control and
      synthetic difference-in-differences.
   4. Writes ONE results file: policypfn_results.xlsx (and policypfn_model.pt, the trained model).
@@ -193,7 +193,7 @@ def standard(Y, tr, a, rng=None, placebo=0):
     w = simplex(C[:, :a].T, m[:a], 1e-6 * s2 * a)
     out["Synthetic control"] = ((m[a:] - w @ C[:, a:]).mean(), None, None)
     e = sdid(C, m, k, a); lo = hi = None
-    if placebo and len(C) > k + 3:          # their placebo intervals: pretend some untreated units were treated
+    if placebo and len(C) > k + 3:          # placebo intervals: untreated units are assigned the treatment
         P = []
         for _ in range(placebo):
             q = rng.permutation(len(C)); P.append(sdid(C[q[k:]], C[q[:k]].mean(0), k, a, 250))
@@ -211,9 +211,9 @@ def estimate(net, Y, tr, a, dev):
     return did - q.mean(), did - q[-1], did - q[0]
 
 
-# ---------------------------------------------------------------- pretend policies on real panels
+# ---------------------------------------------------------------- placebo policies on real panels
 def fake_policies(P, rng, n=60):
-    """P: units x years, complete. The true effect of each pretend policy is zero."""
+    """P: units x years, complete. The true effect of each placebo policy is zero."""
     N0, T0 = P.shape
     for i in range(n):
         b = int(rng.integers(1, min(POST, max(1, T0 // 3)) + 1)); a = int(rng.integers(3, min(PRE, T0 - b) + 1))
@@ -231,7 +231,7 @@ def fake_policies(P, rng, n=60):
 
 RD = "https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/"
 L = np.log
-FIRST = {   # used in the first small trial: file, unit, year, outcome
+FIRST = {   # development panels: file, unit, year, outcome
  "Investment (firms)": ("plm/Grunfeld", "firm", "year", lambda d: L(d.inv)),
  "UK employment (firms)": ("plm/EmplUK", "firm", "year", lambda d: L(d.emp)),
  "Spanish employment (firms)": ("plm/Snmesp", "firm", "year", lambda d: d.n),
@@ -243,7 +243,7 @@ FIRST = {   # used in the first small trial: file, unit, year, outcome
  "Crime (counties)": ("plm/Crime", "county", "year", lambda d: d.lcrmrte),
  "Hours worked (workers)": ("plm/LaborSupply", "id", "year", lambda d: d.lnhr),
  "Wages (workers)": ("wooldridge/wagepan", "nr", "year", lambda d: d.lwage)}
-NEW = {     # held back: chosen by topic and shape only, never used to design or adjust the model
+NEW = {     # held out panels: chosen by topic and shape only, never used to design or adjust the model
  "Life expectancy (countries)": ("gapminder/gapminder", "country", "year", lambda d: d.lifeExp),
  "Prison population (US states)": ("wooldridge/prison", "state", "year", lambda d: d.lpris),
  "Violent crime (US states)": ("wooldridge/prison", "state", "year", lambda d: d.lcriv),
@@ -298,17 +298,17 @@ def write(args, new, first, log, step, dev):
     best = T.index[T.index != me][0]; g = np.log(rel[best] / rel[me]).values
     bs = g[np.random.default_rng(0).integers(0, len(g), (20000, len(g)))].mean(1); lo, hi = np.exp(np.quantile(bs, [.05, .95])) - 1
     cov = T.loc[me, "90% interval contains the truth"]
-    if new is None: v = "CHECK RUN ONLY: everything works. The numbers mean nothing and the new panels were not opened. Now run it without --check."
-    elif lo > 0 and cov >= .8: v = "GO: on panels it had never seen, PolicyPFN beats every standard method."
-    elif lo > 0: v = "NOT YET: smaller errors than every standard method, but its intervals are too narrow."
-    elif g.mean() > 0: v = "NOT YET: ahead of the best standard method on average, but not reliably."
-    else: v = "STOP: a standard method does as well or better."
-    lines = [v, f"{len(rel)} panels. Strongest standard method: {best}.",
+    if new is None: v = "Check run only: the code works. The numbers are not meaningful. Run it without --check for the full test."
+    elif lo > 0 and cov >= .8: v = "PolicyPFN has the lowest average error on the held out panels, and the 90% range of the difference excludes zero."
+    elif lo > 0: v = "PolicyPFN has the lowest average error on the held out panels, but its intervals contain the truth less than 80% of the time."
+    elif g.mean() > 0: v = "PolicyPFN has the lowest average error on the held out panels, but the 90% range of the difference includes zero."
+    else: v = "A standard method has an average error as low as PolicyPFN or lower."
+    lines = [v, f"{len(rel)} panels. Most accurate standard method: {best}.",
              f"PolicyPFN error is {np.exp(-g.mean())-1:+.1%} relative to it, and lower on {(g>0).sum()} of {len(g)} panels.",
-             f"90% range for the rival's extra error (resampling panels): {lo:+.1%} to {hi:+.1%}.",
+             f"90% range for the additional error of that method (resampling panels): {lo:+.1%} to {hi:+.1%}.",
              f"PolicyPFN's 90% intervals contain the truth {cov:.0%} of the time.",
-             "Every policy here is pretend, so the true effect is zero. A constant or varying real effect gives the same errors, because treated outcomes after the policy are never used to predict."]
-    wb = Workbook(); ws = wb.active; ws.title = "Verdict"
+             "Every policy here is a placebo, so the true effect is zero. A constant or varying real effect gives the same errors, because treated outcomes after the policy are never used to predict."]
+    wb = Workbook(); ws = wb.active; ws.title = "Summary"
     def put(ws, df, fmt="0.000", note=None):
         if note: ws.append([note]); ws.append([])
         ws.append([df.index.name or ""] + list(df.columns))
@@ -341,7 +341,7 @@ def main():
     ap.add_argument("--batch", type=int, default=256); ap.add_argument("--d", type=int, default=256)
     ap.add_argument("--layers", type=int, default=6); ap.add_argument("--heads", type=int, default=8)
     ap.add_argument("--lr", type=float, default=4e-4); ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--n", type=int, default=90, help="pretend policies per panel"); ap.add_argument("--placebo", type=int, default=40)
+    ap.add_argument("--n", type=int, default=90, help="placebo policies per panel"); ap.add_argument("--placebo", type=int, default=40)
     ap.add_argument("--every", type=float, default=120); ap.add_argument("--data", default="", help="folder with the CSVs, if offline")
     ap.add_argument("--out", default="policypfn_results.xlsx"); ap.add_argument("--model", default="policypfn_model.pt")
     args = ap.parse_args()

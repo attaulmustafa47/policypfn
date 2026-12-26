@@ -44,7 +44,7 @@ def compare(r, base):
     for o in r.columns:
         d = np.log(r[ME] / r[o]).values; b = np.exp(d[np.random.default_rng(0).integers(0, len(d), (20000, len(d)))].mean(1)) - 1
         out[o] = {"relative error": np.exp(np.log(r[o] / r[base]).mean()), "PolicyPFN error against it (%)": 100 * (np.exp(d.mean()) - 1),
-                  "90% low": 100 * np.quantile(b, .05), "90% high": 100 * np.quantile(b, .95), "panels PolicyPFN wins": int((d < 0).sum()), "panels": len(d)}
+                  "90% low": 100 * np.quantile(b, .05), "90% high": 100 * np.quantile(b, .95), "panels with lower PolicyPFN error": int((d < 0).sum()), "panels": len(d)}
     return pd.DataFrame(out).T
 
 
