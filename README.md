@@ -1,5 +1,7 @@
 # PolicyPFN
 
+**Paper:** [arXiv:2612.42840](https://arxiv.org/abs/2612.42840)
+
 A pretrained transformer that estimates the effect of a policy from panel data. You give it an outcome for units over years, which units had the policy, and when it started. It returns the effect and a 90% interval. No training, tuning or graphics card is needed.
 
 PolicyPFN was trained on about 43 million simulated panels. It predicts what would have happened to the treated units without the policy and never sees their outcomes after the policy when it does so.
@@ -70,7 +72,19 @@ Units may start the policy at different dates. Each group of adopters is compare
 
 ## Cite
 
-Atta ul Mustafa (2026). PolicyPFN, a Pretrained Transformer for Estimating Policy Effects from Panel Data. arXiv link to be added.
+Atta ul Mustafa (2026). PolicyPFN, a Pretrained Transformer for Estimating Policy Effects from Panel Data. arXiv preprint [arXiv:2612.42840](https://arxiv.org/abs/2612.42840).
+
+```bibtex
+@misc{mustafa2026policypfn,
+  title         = {{PolicyPFN}, a Pretrained Transformer for Estimating Policy Effects from Panel Data},
+  author        = {Mustafa, Atta ul},
+  year          = {2026},
+  eprint        = {2612.42840},
+  archivePrefix = {arXiv},
+  primaryClass  = {econ.EM},
+  url           = {https://arxiv.org/abs/2612.42840}
+}
+```
 
 ## License and data
 
